@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Suspense, useEffect, useMemo, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
@@ -125,7 +125,7 @@ function App() {
   useEffect(() => { const f=()=>{ setLocked(!!document.pointerLockElement); keys.clear() }; document.addEventListener('pointerlockchange',f); return ()=>document.removeEventListener('pointerlockchange',f) },[])
   const playing=u.phase==='hiding'||u.phase==='seeking', seeking=u.seeker===0, caught=agents[0]?.caught
   return <>
-    <Canvas flat shadows={{type:THREE.BasicShadowMap}} dpr={.6} gl={{antialias:false}} camera={{fov:75,near:.1}}><World key={u.round} level={level}/></Canvas>
+    <Canvas flat shadows={{type:THREE.PCFShadowMap}} dpr={.85} gl={{antialias:false}} camera={{fov:75,near:.1}}><Suspense fallback={null}><World key={u.round} level={level}/></Suspense></Canvas>
     {playing && <div className="hud">{u.phase==='hiding'?(seeking?'Wait':'Hide'):caught?'Caught. Watching a hider':seeking?'Find them (E)':'Stay hidden'} {u.time}s<br/>{u.left} still hiding</div>}
     {playing && seeking && u.phase==='hiding' && <div className="o blind">You are the seeker. Release in {u.time}</div>}
     {(!playing||!locked) && <div className="o">

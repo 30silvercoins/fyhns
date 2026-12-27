@@ -1,47 +1,72 @@
 import { useMemo, useRef } from 'react'
-import { useFrame } from '@react-three/fiber'
+import { useFrame, useLoader } from '@react-three/fiber'
 import * as THREE from 'three'
+import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js'
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js'
-import { rng, type Level } from './game'
+import { type Level, type Box } from './game'
 
-const PAL:Record<string,[string,string]>={brick:['#94634f','#5a3c35'],stone:['#77808c','#4b525f'],panel:['#7d8266','#515742'],plank:['#8c6b47','#523c2a'],
-  trim:['#c0ac83','#7d6d52'],metal:['#56636f','#30394a'],rust:['#8a5a3c','#4d342a'],crate:['#a07c4a','#5c432a'],locker:['#54718a','#2c3f52'],
-  floor:['#625f55','#403f3b'],window:['#d9a95c','#3a3540'],roof:['#4c4660','#2e2a40'],leaf:['#5f7444','#34452c']}
-const FIT=['crate','locker','window']
-const cache:Record<string,THREE.Texture>={}
-function texture(m:string){
-  if(cache[m]) return cache[m]
-  const c=document.createElement('canvas'); c.width=c.height=32
-  const g=c.getContext('2d')!, r=rng(m.length*97), [base,line]=PAL[m], f=(x:number,y:number,w:number,h:number)=>g.fillRect(x,y,w,h)
-  g.fillStyle=base; f(0,0,32,32)
-  for(let i=0;i<260;i++){ g.fillStyle=r()<.5?'#00000022':'#ffffff18'; f(r()*32|0,r()*32|0,1+(r()*2|0),1) }
-  g.fillStyle=line
-  if(m==='brick') for(let y=0;y<32;y+=8){ f(0,y,32,1); for(let x=y%16?4:12;x<32;x+=16) f(x,y,1,8) }
-  else if(m==='stone'||m==='floor'){ f(0,0,32,1); f(0,16,32,1); f(0,0,1,16); f(16,16,1,16) }
-  else if(m==='panel'){ for(let x=0;x<32;x+=8) f(x,0,1,32); f(0,20,32,2) }
-  else if(m==='plank'){ for(let y=0;y<32;y+=6){ f(0,y,32,1); f(r()*30|0,y,1,6) } }
-  else if(m==='crate'){ f(0,0,32,4); f(0,28,32,4); f(0,0,4,32); f(28,0,4,32); for(let i=4;i<28;i++) f(i,i,3,2) }
-  else if(m==='locker'){ f(0,0,2,32); f(30,0,2,32); for(const y of [4,7,10]) f(9,y,14,1); f(23,16,2,4) }
-  else if(m==='window'){ f(0,0,32,3); f(0,29,32,3); for(let x=0;x<32;x+=10) f(x,0,2,32); f(0,15,32,2) }
-  else for(let x=3;x<32;x+=13) for(let y=3;y<32;y+=13) f(x,y,2,2)
-  for(let i=0;i<9;i++){ g.fillStyle='#1b1a2030'; f(r()*32|0,r()*20|0,1,4+r()*12) }
-  const t=new THREE.CanvasTexture(c); t.magFilter=THREE.NearestFilter; t.wrapS=t.wrapT=THREE.RepeatWrapping; t.colorSpace=THREE.SRGBColorSpace
-  return cache[m]=t
+const NAMES=['wall','wall_cracked','wall_shelves','wall_gated','wall_archedwindow_gated','pillar','pillar_decorated','column','floor_tile_large','floor_wood_large','floor_wood_large_dark','floor_foundation_allsides','box_large','box_stacked','barrel_large','barrel_small','torch_lit','banner_red','banner_blue']
+// Which kit model dresses a collision box. The box stays authoritative for physics.
+function pick(b:Box,k:number):string|null{
+  const h=b.y1-b.y0, long=Math.max(b.w,b.d)
+  switch(b.m){
+    case 'floor': return 'floor_tile_large'
+    case 'crate': return 'box_large'
+    case 'locker': return 'box_stacked'
+    case 'torch': return 'torch_lit'
+    case 'rust': return b.round!==undefined?(h>1?'barrel_large':'barrel_small'):h>=1?'column':null
+    case 'window': return k%3?null:k%2?'banner_red':'banner_blue'
+    case 'trim': return h>=3&&long<=1.1?'column':null
+    case 'plank': if(h<=.3) return 'floor_wood_large'
+      if(!(b.w===.33||(b.w===.6&&b.d===1.8))&&h>=2) return k%5?'wall':'wall_cracked'
+      return 'step'
+    case 'metal': return h<=.45?'floor_wood_large_dark':long<.5?'column':'wall_gated'
+    case 'brick': case 'stone': case 'panel':
+      if(b.w>=4&&b.d>=4) return 'pillar_decorated'
+      if(long<2) return 'pillar'
+      return b.m==='panel'&&k%3===0?'wall_shelves':k%7===0?'wall_archedwindow_gated':k%4===0?'wall_cracked':'wall'
+    default: return null
+  }
 }
-// One merged mesh per material keeps draw calls low.
+// Zone colours, so each quarter of the map reads differently.
+const TINT:Record<string,string>={brick:'#ffb296',panel:'#c9dba0',plank:'#e8c492',stone:'#ffffff'}
+const tile=(n:string):[number,number,number]=>n.startsWith('wall')?[4,4,9]:n.startsWith('floor')?[n==='floor_tile_large'?2.5:4,9,n==='floor_tile_large'?2.5:4]:n==='column'?[9,4,9]:n==='pillar_decorated'?[9,4.7,9]:[9,9,9]
+
 export function Scenery({level}:{level:Level}){
-  const meshes=useMemo(()=>{
-    const by:Record<string,THREE.BufferGeometry[]>={}
-    for(const b of level.boxes){
-      const h=b.y1-b.y0, g=b.round!==undefined?new THREE.CylinderGeometry(b.w/2*b.round,b.w/2,h,8):new THREE.BoxGeometry(b.w,h,b.d)
-      const p=g.attributes.position, n=g.attributes.normal, uv=g.attributes.uv
-      if(!FIT.includes(b.m)) for(let i=0;i<p.count;i++) uv.setXY(i,(Math.abs(n.getX(i))>.5?p.getZ(i):p.getX(i))/3,(Math.abs(n.getY(i))>.5?p.getZ(i):p.getY(i))/3)
-      g.translate(b.x,b.y0+h/2,b.z); (by[b.m==='glow'?'glow':b.m]??=[]).push(g)
-    }
-    return Object.entries(by).map(([m,l])=>[m,mergeGeometries(l)] as const)
+  const gltfs=useLoader(GLTFLoader,NAMES.map(n=>`/models/${n}.glb`))
+  // Normalise every model to a 1x1x1 box standing on the ground.
+  const kit=useMemo(()=>({step:{geo:new THREE.BoxGeometry(1,1,1).translate(0,.5,0) as THREE.BufferGeometry,mat:new THREE.MeshLambertMaterial({color:'#8d7a66'}) as THREE.Material},...Object.fromEntries(gltfs.map((g,i)=>{
+    const parts:THREE.BufferGeometry[]=[]; let mat:THREE.Material|undefined
+    g.scene.updateMatrixWorld(true)
+    g.scene.traverse(o=>{ const m=o as THREE.Mesh; if(m.isMesh){ parts.push(m.geometry.clone().applyMatrix4(m.matrixWorld)); mat??=m.material as THREE.Material } })
+    const geo=mergeGeometries(parts); geo.computeBoundingBox()
+    const bb=geo.boundingBox!, s=bb.getSize(new THREE.Vector3()), c=bb.getCenter(new THREE.Vector3())
+    geo.translate(-c.x,-bb.min.y,-c.z).scale(1/s.x,1/s.y,1/s.z)
+    if(NAMES[i]==='floor_tile_large'){ const m=(mat as THREE.MeshStandardMaterial).clone(); m.color.set('#a19d93'); mat=m }
+    return [NAMES[i],{geo,mat:mat!}]
+  }))}),[gltfs])
+  // Instanced, and split into 40 m chunks so off-screen areas are culled.
+  const groups=useMemo(()=>{
+    const out:Record<string,{n:string;tint:string;ms:THREE.Matrix4[]}>={}, up=new THREE.Vector3(0,1,0)
+    const torches=level.lamps.map(p=>({x:p[0]-.6,z:p[2]-.6,w:.5,d:.5,y0:3.6,y1:5,m:'torch',solid:false}))
+    ;[...level.boxes,...torches].forEach((b,k)=>{
+      const n=pick(b,k); if(!n) return
+      const rot=b.d>b.w, L=rot?b.d:b.w, T=rot?b.w:b.d, h=b.y1-b.y0, [tx,ty,tz]=tile(n)
+      const nx=Math.max(1,Math.round(L/tx)), ny=Math.max(1,Math.round(h/ty)), nz=Math.max(1,Math.round(T/tz))
+      const q=new THREE.Quaternion().setFromAxisAngle(up,rot?Math.PI/2:0), tint=n.startsWith('wall')?TINT[b.m]??'#ffffff':'#ffffff', g=out[`${n}|${tint}|${Math.floor(b.x/40)}|${Math.floor(b.z/40)}`]??={n,tint,ms:[]}
+      for(let i=0;i<nx;i++) for(let y=0;y<ny;y++) for(let z=0;z<nz;z++){
+        const o=new THREE.Vector3(((i+.5)/nx-.5)*L,0,((z+.5)/nz-.5)*T).applyQuaternion(q)
+        g.ms.push(new THREE.Matrix4().compose(new THREE.Vector3(b.x+o.x,b.y0+y*h/ny,b.z+o.z),q,new THREE.Vector3(L/nx,h/ny,T/nz)))
+      }
+    })
+    return Object.entries(out)
   },[level])
-  return <>{meshes.map(([m,g])=><mesh key={m} geometry={g} castShadow={m!=='floor'} receiveShadow>
-    {m==='glow'?<meshBasicMaterial color="#ffc766"/>:m==='window'?<meshBasicMaterial map={texture(m)}/>:<meshLambertMaterial map={texture(m)}/>}</mesh>)}</>
+  return <>
+    {groups.map(([key,{n,tint,ms}])=><instancedMesh key={key+ms.length+level.boxes.length} args={[(kit as Record<string,{geo:THREE.BufferGeometry;mat:THREE.Material}>)[n].geo,(kit as Record<string,{geo:THREE.BufferGeometry;mat:THREE.Material}>)[n].mat,ms.length]} castShadow={!n.startsWith('floor_tile')} receiveShadow
+      ref={r=>{ if(r){ ms.forEach((m,i)=>{ r.setMatrixAt(i,m); r.setColorAt(i,new THREE.Color(tint)) }); r.instanceMatrix.needsUpdate=true; r.computeBoundingSphere() } }}/>)}
+    {level.boxes.filter(b=>b.m==='roof'||(b.m==='glow'&&Math.max(b.w,b.d)>1)).map((b,i)=><mesh key={i} position={[b.x,(b.y0+b.y1)/2,b.z]}>
+      {b.m==='roof'?<><coneGeometry args={[b.w/1.5,b.y1-b.y0,8]}/><meshLambertMaterial color="#4c4660" flatShading/></>:<><boxGeometry args={[b.w,b.y1-b.y0,b.d]}/><meshBasicMaterial color="#ffc766"/></>}</mesh>)}
+  </>
 }
 // A few real lights move to the lamps nearest the player.
 export function Lights({level,at}:{level:Level;at:THREE.Vector3}){
@@ -51,9 +76,9 @@ export function Lights({level,at}:{level:Level;at:THREE.Vector3}){
     sun.current.position.set(at.x+14,32,at.z+9); sun.current.target.position.copy(at); sun.current.target.updateMatrixWorld()
   })
   return <>
-    <color attach="background" args={['#3c4866']}/><fog attach="fog" args={['#3c4866',18,85]}/>
+    <color attach="background" args={['#3c4866']}/><fog attach="fog" args={['#3c4866',25,95]}/>
     <hemisphereLight args={['#a3b4da','#4a3b32',1.5]}/>
-    <directionalLight ref={sun} color="#ffd2a6" intensity={1.3} castShadow shadow-mapSize={[1024,1024]} shadow-camera-left={-30} shadow-camera-right={30} shadow-camera-top={30} shadow-camera-bottom={-30} shadow-camera-far={80}/>
+    <directionalLight ref={sun} color="#ffd2a6" intensity={1.8} castShadow shadow-mapSize={[1024,1024]} shadow-camera-left={-30} shadow-camera-right={30} shadow-camera-top={30} shadow-camera-bottom={-30} shadow-camera-far={80}/>
     {[0,1,2,3,4,5].map(i=><pointLight key={i} ref={l=>{if(l) pool.current[i]=l}} color="#ffae52" intensity={28} distance={17} decay={1.4}/>)}
   </>
 }
