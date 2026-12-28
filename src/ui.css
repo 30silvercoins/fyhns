@@ -70,3 +70,5 @@ nav.room{gap:8px}.room .code b{font-size:var(--lg);padding:3px 0 1px}.room .map{
 .frenzy{top:136px;background:linear-gradient(90deg,#ff8a3d,#ffd84d,#ff6ad5)}.feed{bottom:58px;background:var(--cream);animation:feed 3s forwards}@keyframes feed{0%,75%{opacity:1}100%{opacity:0}}
 .how{font-size:var(--sm);text-align:left!important}.opt{display:flex;justify-content:space-between;align-items:center;text-align:left}.opt input{flex:none;width:170px;min-height:0;accent-color:var(--green)}.opt input[type=checkbox]{width:24px;height:24px}
 @media(max-width:900px){.hint{display:none}}@media(max-height:660px){.how{display:none}}
+#speed{position:fixed;inset:0;pointer-events:none;opacity:0;background:repeating-conic-gradient(from 1deg,#ffffff66 0 .4deg,transparent .4deg 6deg);-webkit-mask:radial-gradient(circle,transparent 42%,#000 85%);mask:radial-gradient(circle,transparent 42%,#000 85%)}
+@media(max-width:1300px){.hint{flex-direction:column;gap:6px}}@media(prefers-reduced-motion:reduce){#speed{display:none}}

@@ -62,9 +62,11 @@ export const Effects=memo(function Effects({agents,me}:{agents:()=>Agent[];me:()
         if(q.long){ tmp.q.setFromUnitVectors(tmp.z,tmp.d.copy(q.v).normalize()); tmp.s.set(s*.5,s*.5,s*14) } else { tmp.q.identity(); tmp.s.setScalar(s) }
         fx.bits.setMatrixAt(i,tmp.m.compose(q.p,tmp.q,tmp.s)) })
       fx.bits.instanceMatrix.needsUpdate=true; fx.idle=!alive }
+    list.forEach(a=>{ if(a.crouch&&a.ground&&a.hide<=0&&Math.hypot(a.vx,a.vz)>6) for(let i=0;i<2;i++) bit(V().set(a.x+rnd(.7),a.y+.1,a.z+rnd(.7)),V().set(rnd(2),1+Math.random()*2,rnd(2)),.35,.13,i?'#ffd84d':'#b59a72',-7) })
     const cam=camera as THREE.PerspectiveCamera
     if(fx.shake>.01){ cam.position.x+=rnd(fx.shake); cam.position.y+=rnd(fx.shake); fx.shake*=Math.exp(-7*dt) }
-    if(cam.fov!==75){ cam.fov=Math.abs(cam.fov-75)<.2?75:THREE.MathUtils.damp(cam.fov,75,7,dt); cam.updateProjectionMatrix() }
+    const wide=75+THREE.MathUtils.clamp((self?Math.hypot(self.vx,self.vz)-7.5:0)*2.4,0,18)
+    if(Math.abs(cam.fov-wide)>.1){ cam.fov=THREE.MathUtils.damp(cam.fov,wide,7,dt); cam.updateProjectionMatrix() }
   })
   return <><primitive object={fx.bits}/>{[...fx.rings,...fx.columns,...fx.ghosts].map((e,i)=><primitive key={i} object={e.m}/>)}</>
 })

@@ -6,8 +6,9 @@ import { createRoot } from 'react-dom/client'
 import { Canvas, useFrame, useThree } from '@react-three/fiber'
 import * as THREE from 'three'
 import { create } from 'zustand'
-import { generate, center, cellAt, move, hit, sees, path, thud, audio, rng, mids, N, HALF, type Agent, type Level } from './game'
+import { generate, center, cellAt, move, hit, sees, path, thud, sweep, audio, rng, mids, N, HALF, type Agent, type Level } from './game'
 import { Character } from './Character'
+import { Gates } from './Gates'
 import { Effects, queue, type Vfx } from './Effects'
 import { Scenery, Lights } from './Scenery'
 import { CHARS } from './chars'
@@ -24,9 +25,9 @@ const pose=(a:Agent)=>[a.x,a.y,a.z,a.vx,a.vz,a.yaw,+a.crouch,+a.ground]
 const unpose=(a:Agent,s:number[])=>{ a.to=s.slice(0,3); a.vx=s[3]; a.vz=s[4]; a.yaw=s[5]; a.crouch=!!s[6]; a.ground=!!s[7] }
 
 function begin(seed:number,chars:number[],it:number,count:number){
-  level=generate(seed,count); queue.length=0; stam=1; lastIt=-1; pads=points(seed,count*4,2.2); orbs=points(seed,count*3,-2.2); orbT=orbs.map(()=>0)
-  agents=chars.slice(0,count).map((char,id)=>{ const [x,z]=center(mids()[id]); return {id,char,x,y:0,z,vx:0,vy:0,vz:0,yaw:0,crouch:false,ground:true,caught:false,path:[],wait:0,slide:0,step:0,tag:0,stuck:0,cd:0,stun:id===it?3:0,hide:0,immune:0,score:0,boost:0} })
-  set({phase:'playing',chars,it,time:180,round:ui().round+1,msg:'',hud:{cd:0,stun:0,scores:agents.map(()=>0)}})
+  level=generate(seed,count); queue.length=0; stam=1; lastIt=-1; pads=points(seed,count*6,2.2); orbs=points(seed,count*3,-2.2); orbT=orbs.map(()=>0)
+  agents=chars.slice(0,count).map((char,id)=>{ const [x,z]=center(mids()[id]); return {id,char,x,y:0,z,vx:0,vy:0,vz:0,yaw:0,crouch:false,ground:true,caught:false,path:[],wait:0,slide:0,step:0,tag:0,stuck:0,cd:0,stun:id===it?2:0,hide:0,immune:0,score:0,boost:0} })
+  set({phase:'playing',chars,it,time:120,round:ui().round+1,msg:'',hud:{cd:0,stun:0,scores:agents.map(()=>0)}})
   document.querySelector('canvas')?.requestPointerLock()
 }
 function start(){
@@ -42,8 +43,8 @@ function applyFx(a:Agent,f:Fx){ if(f.p){ [a.x,a.y,a.z]=f.p } if(f.v){ [a.vx,a.vy
 const shove=(a:Agent,f:Fx)=>a.id!==net.id&&ui().humans.includes(a.id)?net.send({t:'fx',f},a.id):applyFx(a,f)
 const aimed=(a:Agent,range:number,cos:number)=>agents.filter(t=>{ const dx=t.x-a.x,dz=t.z-a.z,d=Math.hypot(dx,dz)
   return t!==a&&t.hide<=0&&d<range&&(-Math.sin(a.yaw)*dx-Math.cos(a.yaw)*dz)/d>cos&&sees(level,a,t) }).sort((p,q)=>Math.hypot(p.x-a.x,p.z-a.z)-Math.hypot(q.x-a.x,q.z-a.z))[0]
-function transfer(t:Agent){ if(t.immune>0) return; const by=agents[ui().it]; by.immune=3; by.score+=10; vfx({k:'tag',id:t.id,by:by.id,a:at(t)}); t.stun=1.5; t.hide=0; set({it:t.id}); thud(.4,0,220) }
-let stam=1, tired=false, sens=1, lastIt=-1, itAt=180
+function transfer(t:Agent){ if(t.immune>0) return; const by=agents[ui().it]; by.immune=2; by.score+=10; vfx({k:'tag',id:t.id,by:by.id,a:at(t)}); t.stun=.8; t.hide=0; set({it:t.id}); thud(.4,0,220) }
+let wasLow=false, wasSpace=false, spare=1, stam=1, tired=false, sens=1, lastIt=-1, itAt=180
 const label=(i:number)=>i===net.id?'You':ui().humans.includes(i)?`Player ${i+1}`:`Bot ${CHARS[ui().chars[i]].name}`
 const note=(v:Vfx)=>{ if(v.k==='tag') set({feed:{n:ui().feed.n+1,text:`${label(v.by!)} tagged ${label(v.id)}`}}) }
 const vfx=(v:Vfx)=>{ queue.push(v); note(v); net.send({t:'vfx',v}) }
@@ -93,7 +94,7 @@ net.on=(d,from)=>{
 function hostTick(dt:number){
   const u=ui()
   for(const a of agents){ a.cd-=dt; a.stun-=dt; a.hide-=dt; a.immune-=dt; a.boost-=dt }
-  orbs.forEach(([x,z],i)=>{ orbT[i]-=dt; const a=orbT[i]<=0&&agents.find(a=>Math.hypot(a.x-x,a.z-z)<1&&a.y<1.5); if(a){ a.cd=0; a.boost=4; orbT[i]=12; vfx({k:'orb',id:a.id,a:at(a,1)}) } })
+  orbs.forEach(([x,z],i)=>{ orbT[i]-=dt; const a=orbT[i]<=0&&agents.find(a=>Math.hypot(a.x-x,a.z-z)<1&&a.y<1.5); if(a){ a.cd=0; a.boost=4; orbT[i]=7; vfx({k:'orb',id:a.id,a:at(a,1)}) } })
   clock+=dt; if(clock<1) return
   clock--; agents.forEach(a=>{ if(a.id!==u.it) a.score+=u.time<=30?2:1 })
   if(u.time>1) set({time:u.time-1}); else { set({phase:'results',time:0}); net.send({t:'end'}); document.exitPointerLock() }
@@ -116,7 +117,10 @@ function bot(a:Agent,dt:number){
   if(d<.4&&!close){ a.path.shift(); return [0,0] }
   a.yaw=Math.atan2(-dx,-dz); if(close) tagTry(a)
   if(Math.random()<dt*(close?.8:!prey&&Math.hypot(hunter.x-a.x,hunter.z-a.z)<10?.6:0)) use(a)
-  const sp=a.id===it?6.5*(1+rage()):threat?5.8:5
+  // Bots slide under anything that would stop them standing.
+  const duck=[0,.8].some(t=>!!hit(level,a.x+dx/d*t,a.y+.05,a.z+dz/d*t,1.6)&&!hit(level,a.x+dx/d*t,a.y+.05,a.z+dz/d*t,.85))
+  a.crouch=duck; if(duck) a.slide=Math.max(a.slide,.15)
+  const sp=a.id===it?9*(1+rage()):threat?8.6:7
   return [dx/d*sp,dz/d*sp]
 }
 const getAgents=()=>agents, getMe=()=>net.id
@@ -145,18 +149,29 @@ function World(){
         const free=a.stun<=0, fury=a.id===u.it?1+rage():1
         if(a===me){
           const {yaw}=look.current, f=+keys.has('KeyW')-+keys.has('KeyS'), s=+keys.has('KeyD')-+keys.has('KeyA'), low=keys.has('ControlLeft')||keys.has('KeyC')
-          if(low&&!a.crouch&&a.ground&&Math.hypot(a.vx,a.vz)>5){ a.slide=.7; a.vx*=1.35; a.vz*=1.35; thud(.15,0,60) }
+          const speed=Math.hypot(a.vx,a.vz)
+          if(low&&!wasLow&&a.ground&&speed>4){ const k=Math.min(16,Math.max(13,speed*1.3))/speed; a.vx*=k; a.vz*=k; a.slide=.85; sweep(300,80,.16,.35) }
+          wasLow=low
           const sprint=keys.has('ShiftLeft')&&!tired&&!!(f||s)
-          stam=Math.max(0,Math.min(1,stam+dt*(sprint?-(a.id===u.it?1/7:1/4.5):.28))); if(!stam) tired=true; if(stam>.3) tired=false
-          a.crouch=low||(a.crouch&&!!hit(level,a.x,a.y,a.z,1.7)); a.yaw=yaw
-          const sp=(a.crouch?2.4:sprint?7.2:5)*(a.boost>0?1.35:1)*fury/(Math.hypot(f,s)||1)
+          stam=Math.max(0,Math.min(1,stam+dt*(sprint?-(a.id===u.it?1/9:1/6):.4))); if(!stam) tired=true; if(stam>.25) tired=false
+          a.crouch=low||a.slide>0||(a.crouch&&!!hit(level,a.x,a.y,a.z,1.7)); a.yaw=yaw
+          const sp=(a.crouch?4:sprint?10:7.2)*(a.boost>0?1.3:1)*fury/(Math.hypot(f,s)||1)
           if(free&&locked){ wx=(-Math.sin(yaw)*f+Math.cos(yaw)*s)*sp; wz=(-Math.cos(yaw)*f-Math.sin(yaw)*s)*sp
-            if(keys.has('Space')){ const b=hit(level,a.x-Math.sin(yaw)*.5,a.y+.2,a.z-Math.cos(yaw)*.5,1)
-              if(b&&b.y1-a.y<1.5&&b.y1>a.y+.2&&a.vy<3) a.vy=Math.sqrt(32*(b.y1-a.y+.25)); else if(a.ground){ a.vy=5.8; thud(.15,0,130) } } }
+            const space=keys.has('Space'), press=space&&!wasSpace; wasSpace=space
+            if(a.ground) spare=1
+            const b=space&&hit(level,a.x-Math.sin(yaw)*.55,a.y+.2,a.z-Math.cos(yaw)*.55,.8)
+            if(b&&b.y1-a.y<1.5&&b.y1>a.y+.2&&b.y0<=a.y+.3&&a.vy<3) a.vy=Math.sqrt(32*(b.y1-a.y+.25))
+            else if(press){
+              if(a.ground){ if(!hit(level,a.x,a.y+.05,a.z,1.6)){ a.vy=6.6; if(a.slide>0){ a.vy=7.4; a.vx*=1.1; a.vz*=1.1; a.slide=0; a.crouch=false } thud(.15,0,130) } }
+              else { const wall=[[1,0],[-1,0],[0,1],[0,-1]].find(([x,z])=>hit(level,a.x+x*.35,a.y+.5,a.z+z*.35,.9))
+                if(wall){ a.vy=7.4; a.vx=wall[0]?-wall[0]*11:a.vx; a.vz=wall[1]?-wall[1]*11:a.vz; spare=1; queue.push({k:'pad',id:a.id,a:at(a)}) }
+                else if(spare){ spare=0; a.vy=7; if(f||s){ const v=Math.max(speed,sp); a.vx=wx/sp*v; a.vz=wz/sp*v } queue.push({k:'orb',id:a.id,a:at(a,.6)}) } } } }
         } else if(free) [wx,wz]=bot(a,dt)
-        const k=1-Math.exp(-(a.slide>0?.6:a.ground?11:(wx||wz)?2.5:0)*dt)
-        a.vx+=(wx-a.vx)*k; a.vz+=(wz-a.vz)*k
-        const before=Math.floor(a.step*1.3); move(level,a,dt); a.step+=Math.hypot(a.vx,a.vz)*dt
+        // Momentum is kept in the air: steering turns you without braking.
+        const cur=Math.hypot(a.vx,a.vz), want=Math.hypot(wx,wz), keep=!a.ground&&want>0&&cur>want?cur/want:1
+        const k=1-Math.exp(-(a.slide>0?.35:a.ground?14:want?4:0)*dt)
+        a.vx+=(wx*keep-a.vx)*k; a.vz+=(wz*keep-a.vz)*k
+        const before=Math.floor(a.step*1.3); for(let i=0,n=Math.ceil(Math.hypot(a.vx,a.vz)*dt/.22)||1;i<n;i++) move(level,a,dt/n); a.step+=Math.hypot(a.vx,a.vz)*dt
         if(a.ground&&pads.some(([x,z])=>Math.hypot(a.x-x,a.z-z)<1)&&a.y<.5){ a.vy=12.5; a.ground=false; queue.push({k:'pad',id:a.id,a:at(a)}) }
         if(a===me&&a.ground&&before!==Math.floor(a.step*1.3)) thud(.06,0,80)
       }
@@ -185,13 +200,16 @@ function World(){
     const s=speed.current; s.t+=raw; s.n++
     if(s.t>2){ const ms=s.t/s.n*1000, next=ms>22?Math.max(.35,s.dpr-.05):ms<15?Math.min(.55,s.dpr+.05):s.dpr; if(next!==s.dpr) setDpr(s.dpr=next); s.t=s.n=0 }
     const {yaw,pitch}=look.current, eye=new THREE.Vector3(me.x,me.y+(me.crouch?.8:1.75),me.z)
-    spot.current.set(me.x,me.y,me.z); camera.rotation.set(pitch,yaw,0,'YXZ'); camera.position.copy(eye)
+    spot.current.set(me.x,me.y,me.z); const pace=Math.hypot(me.vx,me.vz), lines=document.getElementById('speed')
+    if(lines) lines.style.opacity=String(Math.max(0,Math.min(.8,(pace-9)/6)))
+    camera.rotation.set(pitch,yaw,(+keys.has('KeyA')-+keys.has('KeyD'))*.018+(me.slide>0?.05:0),'YXZ'); camera.position.copy(eye)
     if(third){ const off=new THREE.Vector3(.7,.45,3.6).applyEuler(camera.rotation)
       for(let t=.1;t<=1;t+=.05){ const p=eye.clone().addScaledVector(off,t); if(hit(level,p.x,p.y-.1,p.z,.2)) break; camera.position.copy(p) } }
   })
   return <>
     <Lights level={level} at={spot.current}/>
     <Scenery level={level}/>
+    <Gates level={level}/>
     <Effects agents={getAgents} me={getMe}/>
     {pads.map(([x,z],i)=><mesh key={i} position={[x,.08,z]}><cylinderGeometry args={[.9,1,.16,8]}/><meshBasicMaterial color="#8fd14f"/></mesh>)}
     {orbs.map((_,i)=><mesh key={i} ref={m=>{ if(m) balls.current[i]=m }}><octahedronGeometry args={[.35]}/><meshBasicMaterial color="#63c7ff"/></mesh>)}
@@ -239,20 +257,20 @@ function App(){
     </div>}
     {u.phase==='playing'&&<>
       <div className={'timer'+(u.time<=30?' hot':'')}>{Math.floor(u.time/60)}:{String(u.time%60).padStart(2,'0')}</div>
-      <div className={'banner'+(u.it===me?' it':'')} key={u.it+'-'+u.hud.stun}>{u.hud.stun?(u.time>176?`${u.it===me?'You are It! Go':'Hide! It moves'} in ${u.hud.stun}`:'Stunned!'):u.it===me?'You are It!':'Run!'}</div>
+      <div className={'banner'+(u.it===me?' it':'')} key={u.it+'-'+u.hud.stun}>{u.hud.stun?(u.time>116?`${u.it===me?'You are It! Go':'Hide! It moves'} in ${u.hud.stun}`:'Stunned!'):u.it===me?'You are It!':'Run!'}</div>
       {u.it===me&&<div className="danger"/>}
       <div className="board" data-t="/SCORES.TXT">{scores}</div>
       <div className={'ability'+(u.hud.cd?' wait':'')} style={{...hue(u.chars[me]),'--p':u.hud.cd/mine.cd} as React.CSSProperties}><div>{face(u.chars[me])}<b>{u.hud.cd||'Q'}</b></div><span>{mine.power}</span></div>
       <div className="dot"/>
-      <div id="fx"/><div id="radar"/>
+      <div id="speed"/><div id="fx"/><div id="radar"/>
       <div className="stamina"><i id="stam"/></div>
-      <div className="hint"><span><kbd>Q</kbd>Power</span><span><kbd>E</kbd>Tag</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>V</kbd>View</span></div>
+      <div className="hint"><span><kbd>Q</kbd>Power</span><span><kbd>E</kbd>Tag</span><span><kbd>Shift</kbd>Sprint</span><span><kbd>C</kbd>Slide</span><span><kbd>Space ×2</kbd>Double jump</span><span><kbd>V</kbd>View</span></div>
       {u.time<=30&&<div className="frenzy">Frenzy: double points</div>}
       {u.feed.n>0&&<div className="feed" key={u.feed.n}>{u.feed.text}</div>}
     </>}
     {(u.phase==='results'||(u.phase==='playing'&&!locked))&&<div className="screen"><div className="panel" data-t={u.phase==='results'?'/RESULTS.LOG':'/PAUSE.EXE'}>
       {u.phase==='results'?<><h2>{(()=>{ const w=u.hud.scores.indexOf(Math.max(...u.hud.scores)); return w===me?'You win!':who(w)+' '+CHARS[u.chars[w]].name+' wins' })()}</h2><p>+1 each second free, +10 for a tag, double in the last 30 s</p>{scores}{net.host&&<button className="play" onClick={start}>Play again</button>}<button onClick={()=>leave()}>Main menu</button></>
-      :<><h2>{u.humans.length>1?'Menu':'Paused'}</h2>{u.humans.length>1&&<p>The match keeps running</p>}<div className="keys">{[['WASD','Move'],['Shift','Sprint'],['Space','Jump'],['C','Slide'],['Q','Power'],['E / Click','Tag'],['V','Camera']].map(([k,v])=><span key={k}><kbd>{k}</kbd>{v}</span>)}</div>
+      :<><h2>{u.humans.length>1?'Menu':'Paused'}</h2>{u.humans.length>1&&<p>The match keeps running</p>}<div className="keys">{[['WASD','Move'],['Shift','Sprint'],['Space ×2','Jump, wall jump'],['C','Slide'],['Q','Power'],['E / Click','Tag'],['V','Camera']].map(([k,v])=><span key={k}><kbd>{k}</kbd>{v}</span>)}</div>
         <p>Green pads launch you. Blue gems recharge your power.</p>
         <label className="opt">Mouse speed<input type="range" min=".4" max="2" step=".1" defaultValue={sens} onChange={e=>{ sens=+e.target.value }}/></label>
         <label className="opt">Sound<input type="checkbox" defaultChecked={audio.on} onChange={e=>{ audio.on=e.target.checked }}/></label><button className="play" onClick={()=>document.querySelector('canvas')!.requestPointerLock()}>Play</button><button onClick={()=>leave()}>Quit</button></>}

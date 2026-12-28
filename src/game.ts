@@ -3,7 +3,8 @@ export let N=8, HALF=60
 export const mids=()=>{ const h=N/2; return [(h-1)*N+h-1,(h-1)*N+h,h*N+h-1,h*N+h] }
 export type Box={x:number;z:number;w:number;d:number;y0:number;y1:number;m:string;solid:boolean;round?:number;yaw?:number}
 export type Agent={id:number;x:number;y:number;z:number;vx:number;vy:number;vz:number;yaw:number;crouch:boolean;ground:boolean;caught:boolean;path:[number,number][];wait:number;slide:number;step:number;tag:number;stuck:number;char:number;cd:number;stun:number;hide:number;immune:number;score:number;boost:number;to?:number[]}
-export type Level={boxes:Box[];grid:Box[][];open:number[][];lamps:[number,number,number][];spots:{cell:number;via:[number,number];x:number;z:number}[]}
+export type Gate={x:number;z:number;turn:boolean;kind:number;hue:number}
+export type Level={gates:Gate[];boxes:Box[];grid:Box[][];open:number[][];lamps:[number,number,number][];spots:{cell:number;via:[number,number];x:number;z:number}[]}
 export const rng = (a:number) => () => { a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a); t ^= t + Math.imul(t ^ t >>> 7, 61 | t); return ((t ^ t >>> 14) >>> 0) / 4294967296 }
 export const center = (c:number):[number,number] => [(c % N) * S - HALF + S/2, Math.floor(c / N) * S - HALF + S/2]
 export const cellAt = (x:number, z:number) => Math.max(0, Math.min(N-1, Math.floor((z+HALF)/S))) * N + Math.max(0, Math.min(N-1, Math.floor((x+HALF)/S)))
@@ -79,9 +80,17 @@ export function generate(seed:number,players=4):Level {
         deco('trim',X(2.4),Z(4.5),.5,.4,2.4,3.6); for(const u of [3.8,5,6.2]) if(r()<.8) barrel(X(u),Z(6.4)) }
     }
   }
+  // Slide-under obstacles across the lanes: beam bottom at 1.05 m, a slide is 0.9 m tall.
+  const gates:Gate[]=[]
+  for(let c=0;c<N*N;c++){ const [x,z]=center(c), stairs=rows.includes(c/N|0)&&[0,N/2-1,N-1].includes(c%N)
+    for(const [dx,dz] of [[1,0],[-1,0],[0,1],[0,-1]]){ if(r()>.24||(stairs&&dx)) continue
+      const g={x:x+dx*3.8,z:z+dz*3.8,turn:!!dx,kind:r()*5|0,hue:r()*5|0}; gates.push(g)
+      const along=(off:number,w:number,d:number,y:number,h:number)=>put('gate',g.x+(g.turn?0:off),g.z+(g.turn?off:0),g.turn?d:w,h,g.turn?w:d,y)
+      const deep=g.kind===4?1.6:.5
+      along(0,3.4,deep,1.05,g.kind===4?.2:g.kind>1?1.3:.55); for(const s of [-1.75,1.75]) along(s,.3,g.kind===4?1.6:.4,0,1.7) } }
   const grid:Box[][]=Array.from({length:G*G},()=>[])
   for(const b of boxes) if(b.solid) for(let j=bi(b.z-b.d/2-.4);j<=bi(b.z+b.d/2+.4);j++) for(let i=bi(b.x-b.w/2-.4);i<=bi(b.x+b.w/2+.4);i++) grid[j*G+i].push(b)
-  return {boxes,grid,open,spots,lamps}
+  return {gates,boxes,grid,open,spots,lamps}
 }
 export function hit(l:Level,x:number,y:number,z:number,h:number){
   let out:Box|undefined
@@ -135,7 +144,7 @@ const grids=new WeakMap<Level,Int8Array>()
 export function path(l:Level,ax:number,az:number,bx:number,bz:number):[number,number][]{
   const W=N*S, cl=(v:number)=>Math.max(0,Math.min(W-1,Math.floor(v+HALF))), mid=(i:number):[number,number]=>[i%W-HALF+.5,(i/W|0)-HALF+.5]
   let g=grids.get(l); if(!g) grids.set(l,g=new Int8Array(W*W))
-  const free=(i:number)=>{ if(!g![i]){ const [x,z]=mid(i); g![i]=hit(l,x,.05,z,1.6)?2:1 } return g![i]===1 }
+  const free=(i:number)=>{ if(!g![i]){ const [x,z]=mid(i); g![i]=hit(l,x,.05,z,.85)?2:1 } return g![i]===1 }
   const from=cl(az)*W+cl(ax), goal=cl(bz)*W+cl(bx), prev=new Int32Array(W*W).fill(-1), q=[from]; prev[from]=from
   let best=from, bd=1e9
   for(let k=0;k<q.length;k++){ const c=q[k], x=c%W, z=c/W|0, d=(x-goal%W)**2+(z-(goal/W|0))**2

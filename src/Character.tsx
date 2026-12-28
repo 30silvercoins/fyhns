@@ -30,9 +30,10 @@ export function Character({agent:a,self,first}:{agent:Agent;self:boolean;first:(
     if(name!==cur.current){ acts[cur.current]?.fadeOut(.15); acts[name]?.reset().fadeIn(.15).play(); cur.current=name }
     if(Math.hypot(camera.position.x-a.x,camera.position.z-a.z)<55) mixer.update(dt)
     blob.current.visible=a.ground
-    g.visible=self?!first():a.hide<=0; g.position.set(a.x,a.y,a.z); g.rotation.y=a.yaw+Math.PI
+    g.visible=self?!first():a.hide<=0; g.position.set(a.x,a.y,a.z); const slide=a.crouch&&sp>6
+    g.rotation.set(slide?-1:0,a.yaw+Math.PI,0,'YXZ')
     const pop=Math.max(0,1-(performance.now()-(pops[a.id]??-999))/240)
-    g.scale.set(size*(1-.75*pop),size*(a.crouch?.62:1)*(1+.7*pop),size*(1-.75*pop))
+    g.scale.set(size*(1-.75*pop),size*(slide?.85:a.crouch?.62:1)*(1+.7*pop),size*(1-.75*pop))
   })
   return <group ref={root}><primitive object={model}/><mesh ref={blob} rotation-x={-Math.PI/2} position-y={.04}><circleGeometry args={[.55,14]}/><meshBasicMaterial color="#000" transparent opacity={.35} depthWrite={false}/></mesh></group>
 }
